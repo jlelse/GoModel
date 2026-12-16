@@ -141,11 +141,11 @@ func TestCredentialsService_UpsertRegistersAndRoutesImmediately(t *testing.T) {
 	require.NoError(t, err)
 
 	err = svc.Upsert(ctx, ManagedProviderCredential{
-		Name:    "my-openai",
-		Type:    "test",
-		APIKeys: []string{"sk-test"},
+		Name:        "my-openai",
+		Type:        "test",
+		APIKeys:     []string{"sk-test"},
 		ModelFilter: config.ModelFilter{Include: []string{"test-*"}},
-		Enabled: true,
+		Enabled:     true,
 	})
 	require.NoError(t, err)
 	assert.True(t, registry.Supports("my-openai/test-model"))

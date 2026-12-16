@@ -169,6 +169,7 @@ test("an unavailable schema falls back to sending every field", () => {
   assert.equal(body.vertex_project, "my-project");
   assert.equal(body.api_version, "");
   assert.equal("session_sticky_keys" in body, false);
+  assert.equal("model_filter" in body, false);
 });
 
 test("an empty schema does not advertise session-sticky keys", () => {
@@ -340,10 +341,10 @@ test("model_filter editor round-trips pattern lists and price cap", () => {
     name: "router",
     type: "openai",
     api_keys: [{ value: "sk-live" }],
-    model_filter: { include: "*:free, qwen/*", exclude: "*-preview:free", max_price_per_mtok: 0 },
+    model_filter: { include: "*:free\nqwen/*,comma", exclude: "*-preview:free", max_price_per_mtok: 0 },
   }, schema);
   assert.deepEqual(body.model_filter, {
-    include: ["*:free", "qwen/*"],
+    include: ["*:free", "qwen/*,comma"],
     exclude: ["*-preview:free"],
     max_price_per_mtok: 0,
   });
@@ -354,7 +355,7 @@ test("model_filter rejects invalid price caps", () => {
     ...OPENAI_SCHEMA,
     fields: [...OPENAI_SCHEMA.fields, { name: "model_filter", required: false, advanced: true }],
   };
-  for (const value of ["-1", "NaN", "Infinity"]) {
+  for (const value of ["-1", "NaN", "Infinity", "1e"]) {
     const form = {
       ...defaultProviderCredentialForm(),
       name: "router",
@@ -440,6 +441,7 @@ test("a missing schema falls back to every known field", () => {
   // Toggles the payload would not send without a schema are not offered either.
   assert.equal(names.includes("session_sticky_keys"), false);
   assert.equal(names.includes("billable"), false);
+  assert.equal(names.includes("model_filter"), false);
 });
 
 test("providerCredentialFieldMeta humanizes a field the dashboard has no copy for", () => {

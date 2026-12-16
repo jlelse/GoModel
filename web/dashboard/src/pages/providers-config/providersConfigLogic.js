@@ -65,7 +65,11 @@ const PROVIDER_CREDENTIAL_FIELD_NAMES = [
 // advertises them. The schema-less fallback form neither shows nor sends them:
 // an older gateway would drop the value, and a save that looks successful
 // must not lose a setting.
-const SCHEMA_ONLY_TOGGLES = new Set([FIELD_SESSION_STICKY_KEYS, FIELD_BILLABLE]);
+const SCHEMA_ONLY_TOGGLES = new Set([
+  FIELD_SESSION_STICKY_KEYS,
+  FIELD_MODEL_FILTER,
+  FIELD_BILLABLE,
+]);
 
 function providerCredentialFields() {
   return {
@@ -698,7 +702,7 @@ function providerCredentialPayloadValue(form, name) {
       return modelRowsToList(form && form.models);
     case FIELD_MODEL_FILTER: {
       const filter = (form && form.model_filter) || {};
-      const patterns = (value) => String(value || "").split(/[\n,]/).map((part) => part.trim()).filter(Boolean);
+      const patterns = (value) => String(value || "").split("\n").map((part) => part.trim()).filter(Boolean);
       const modelFilter = { include: patterns(filter.include), exclude: patterns(filter.exclude) };
       const cap = String(filter.max_price_per_mtok ?? "").trim();
       if (cap !== "") modelFilter.max_price_per_mtok = Number(cap);
