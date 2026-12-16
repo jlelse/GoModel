@@ -4,9 +4,11 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
+	"github.com/enterpilot/gomodel/config"
 	"github.com/enterpilot/gomodel/internal/storage/mongotest"
 	"github.com/enterpilot/gomodel/internal/storage/sqlx"
 	"github.com/enterpilot/gomodel/internal/storage/sqlx/sqlxtest"
@@ -45,11 +47,13 @@ func TestSQLCredentialStoreReopenKeepsRows(t *testing.T) {
 	runSQLCredentialStoreTest(t, func(t *testing.T, store *SQLCredentialStore, db sqlx.DB) {
 		ctx := context.Background()
 		sticky := false
+		maxPrice := 0.0
 		err := store.Upsert(ctx, ManagedProviderCredential{
 			Name:              "my-openai",
 			Type:              "openai",
 			APIKeys:           []string{"sk-one"},
 			SessionStickyKeys: &sticky,
+			ModelFilter:       config.ModelFilter{Include: []string{"*:free"}, Exclude: []string{"*-preview"}, MaxPricePerMtok: &maxPrice},
 			Enabled:           true,
 		})
 		require.NoError(t, err)
@@ -65,5 +69,29 @@ func TestSQLCredentialStoreReopenKeepsRows(t *testing.T) {
 		require.Equal(t, []string{"sk-one"}, got.APIKeys)
 		require.NotNil(t, got.SessionStickyKeys)
 		require.False(t, *got.SessionStickyKeys)
+		assert.Equal(t, []string{"*:free"}, got.ModelFilter.Include)
+		assert.Equal(t, []string{"*-preview"}, got.ModelFilter.Exclude)
+		require.NotNil(t, got.ModelFilter.MaxPricePerMtok)
+		assert.Zero(t, *got.ModelFilter.MaxPricePerMtok)
+	})
+}
+
+func TestCredentialStore_ModelFilterRoundTrip(t *testing.T) {
+	runCredentialStoreSuite(t, func(t *testing.T, store CredentialStore) {
+		maxPrice := 0.0
+		want := config.ModelFilter{
+			Include:         []string{"*:free"},
+			Exclude:         []string{"*-preview:free"},
+			MaxPricePerMtok: &maxPrice,
+		}
+		require.NoError(t, store.Upsert(context.Background(), ManagedProviderCredential{
+			Name: "router", Type: "openai", ModelFilter: want, Enabled: true,
+		}))
+		got, err := store.Get(context.Background(), "router")
+		require.NoError(t, err)
+		assert.Equal(t, want.Include, got.ModelFilter.Include)
+		assert.Equal(t, want.Exclude, got.ModelFilter.Exclude)
+		require.NotNil(t, got.ModelFilter.MaxPricePerMtok)
+		assert.Zero(t, *got.ModelFilter.MaxPricePerMtok)
 	})
 }

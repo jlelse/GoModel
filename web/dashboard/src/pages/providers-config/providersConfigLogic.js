@@ -23,6 +23,7 @@ export const FIELD_BASE_URL = "base_url";
 export const FIELD_SERVICE_ACCOUNT_JSON = "service_account_json";
 export const FIELD_MODELS = "models";
 export const FIELD_MODELS_MODE = "models_mode";
+export const FIELD_MODEL_FILTER = "model_filter";
 
 // The models_mode values, mirroring internal/providers/credential_schema.go.
 // The schema serves them; the schema-less fallback form needs them too, or its
@@ -56,6 +57,7 @@ const PROVIDER_CREDENTIAL_FIELD_NAMES = [
   FIELD_PROXY_URL,
   FIELD_MODELS,
   FIELD_MODELS_MODE,
+  FIELD_MODEL_FILTER,
   FIELD_BILLABLE,
 ];
 
@@ -152,6 +154,11 @@ function providerCredentialFields() {
       docsUrl: MODELS_MODE_DOCS_URL,
       docsLabel: m.providers_models_mode_docs(),
     },
+    [FIELD_MODEL_FILTER]: {
+      label: m.providers_model_filter(),
+      control: "model-filter",
+      hint: m.providers_model_filter_hint(),
+    },
     [FIELD_BILLABLE]: {
       label: m.providers_billable(),
       control: "checkbox",
@@ -203,6 +210,7 @@ export function defaultProviderCredentialForm() {
     proxy_per_key: false,
     models: [],
     models_mode: "",
+    model_filter: { include: "", exclude: "", max_price_per_mtok: "" },
     billable: true,
     enabled: true,
   };
@@ -502,6 +510,18 @@ export function providerCredentialRowToForm(row) {
     proxy_per_key: perKey,
     models: modelsToRows(row && row.models),
     models_mode: String((row && row.models_mode) || ""),
+    model_filter: {
+      include: Array.isArray(row && row.model_filter && row.model_filter.include)
+        ? row.model_filter.include.join("\n")
+        : "",
+      exclude: Array.isArray(row && row.model_filter && row.model_filter.exclude)
+        ? row.model_filter.exclude.join("\n")
+        : "",
+      max_price_per_mtok:
+        row && row.model_filter && row.model_filter.max_price_per_mtok != null
+          ? String(row.model_filter.max_price_per_mtok)
+          : "",
+    },
     billable: !row || row.billable !== false,
     enabled: !row || row.enabled !== false,
   };
@@ -553,6 +573,13 @@ export function validateProviderCredentialForm(form, mode, existingRows, schema)
 // validateProviderCredentialField checks one field of the form against its
 // schema entry.
 function validateProviderCredentialField(form, field) {
+  if (field.name === FIELD_MODEL_FILTER) {
+    const cap = String((form && form.model_filter && form.model_filter.max_price_per_mtok) ?? "").trim();
+    if (cap && (!Number.isFinite(Number(cap)) || Number(cap) < 0)) {
+      return m.providers_model_filter_price_invalid();
+    }
+    return "";
+  }
   if (field.name === FIELD_API_KEYS) {
     const keys = providerCredentialKeyRowsToArray(form && form.api_keys);
     // "no key at all" first: a required field left as one blank row is a
@@ -644,7 +671,16 @@ export function buildProviderCredentialPayload(form, schema) {
       continue;
     }
     const value = providerCredentialPayloadValue(form, name);
-    if (Array.isArray(value) ? value.length > 0 : String(value).trim() !== "") {
+    const hasValue = Array.isArray(value)
+      ? value.length > 0
+      : value && typeof value === "object"
+        ? Boolean(
+            value.include?.length ||
+              value.exclude?.length ||
+              value.max_price_per_mtok != null,
+          )
+        : String(value).trim() !== "";
+    if (hasValue) {
       payload[name] = value;
     }
   }
@@ -660,6 +696,14 @@ function providerCredentialPayloadValue(form, name) {
       return providerCredentialProxyValue(form);
     case FIELD_MODELS:
       return modelRowsToList(form && form.models);
+    case FIELD_MODEL_FILTER: {
+      const filter = (form && form.model_filter) || {};
+      const patterns = (value) => String(value || "").split(/[\n,]/).map((part) => part.trim()).filter(Boolean);
+      const modelFilter = { include: patterns(filter.include), exclude: patterns(filter.exclude) };
+      const cap = String(filter.max_price_per_mtok ?? "").trim();
+      if (cap !== "") modelFilter.max_price_per_mtok = Number(cap);
+      return modelFilter;
+    }
     case FIELD_SESSION_STICKY_KEYS:
       return Boolean(form && form.session_sticky_keys);
     case FIELD_BILLABLE:

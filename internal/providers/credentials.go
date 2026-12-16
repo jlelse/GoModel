@@ -63,6 +63,7 @@ type ManagedProviderCredential struct {
 	// carry credentials.
 	APIKeyProxyURLs []string
 	Models          []string
+	ModelFilter     config.ModelFilter
 	// ModelsMode overrides the global configured provider models mode for
 	// this provider: "fallback", "allowlist", or "merge". Empty uses the
 	// global mode.
@@ -100,6 +101,7 @@ func (m ManagedProviderCredential) toRawProviderConfig() config.RawProviderConfi
 		GCPScope:                 m.GCPScope,
 		Proxy:                    config.ProviderProxy{URL: m.ProxyURL},
 		Models:                   rawProviderModelsFromIDs(m.Models),
+		ModelFilter:              m.ModelFilter,
 		ModelsMode:               config.ConfiguredProviderModelsMode(m.ModelsMode),
 	}
 	if len(m.APIKeys) > 0 {
