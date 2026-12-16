@@ -80,9 +80,13 @@ type upsertProviderCredentialRequest struct {
 	Models                 []string `json:"models,omitempty"`
 	// ModelsMode overrides the global configured provider models mode for
 	// this provider: fallback, allowlist, or merge. Empty uses the global mode.
-	ModelsMode  string             `json:"models_mode,omitempty"`
-	ModelFilter config.ModelFilter `json:"model_filter,omitempty"`
-	Enabled     *bool              `json:"enabled,omitempty"`
+	ModelsMode string `json:"models_mode,omitempty"`
+	// ModelFilter narrows the provider's routable models. Omitted keeps the
+	// stored filter; an explicit empty object clears it. The dashboard omits
+	// the field when the credential schema did not load, so treating omission
+	// as "clear" would silently drop a stored filter on an unrelated edit.
+	ModelFilter *config.ModelFilter `json:"model_filter,omitempty"`
+	Enabled     *bool               `json:"enabled,omitempty"`
 }
 
 // providerCredentialFieldResponse describes one credential field a provider
@@ -362,6 +366,11 @@ func (h *Handler) buildProviderCredentialUpsert(ctx context.Context, name string
 		enabled = current.Enabled
 	}
 
+	var modelFilter config.ModelFilter
+	if req.ModelFilter != nil {
+		modelFilter = req.ModelFilter.Normalize()
+	}
+
 	cred := providers.ManagedProviderCredential{
 		Name:                     name,
 		Type:                     strings.TrimSpace(req.Type),
@@ -383,7 +392,7 @@ func (h *Handler) buildProviderCredentialUpsert(ctx context.Context, name string
 		APIKeyProxyURLs:          proxy.KeyURLs,
 		Models:                   req.Models,
 		ModelsMode:               string(config.NormalizeConfiguredProviderModelsMode(config.ConfiguredProviderModelsMode(req.ModelsMode))),
-		ModelFilter:              req.ModelFilter.Normalize(),
+		ModelFilter:              modelFilter.Normalize(),
 		Enabled:                  enabled,
 	}
 	if current != nil {
@@ -393,6 +402,9 @@ func (h *Handler) buildProviderCredentialUpsert(ctx context.Context, name string
 		}
 		if req.Billable == nil {
 			cred.Billable = current.Billable
+		}
+		if req.ModelFilter == nil {
+			cred.ModelFilter = current.ModelFilter.Normalize()
 		}
 	}
 	return cred, kept, nil
