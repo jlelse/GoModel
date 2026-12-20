@@ -35,7 +35,7 @@ func TestMongoDBCredentialStoreOperationErrors(t *testing.T) {
 	require.ErrorContains(t, err, "list provider credentials")
 	_, err = store.Get(ctx, "missing")
 	require.ErrorContains(t, err, "get provider credential")
-	err = store.Upsert(ctx, ManagedProviderCredential{Name: "router", Type: "openai"})
+	_, err = store.Upsert(ctx, ManagedProviderCredential{Name: "router", Type: "openai"})
 	require.ErrorContains(t, err, "upsert provider credential")
 	err = store.Delete(ctx, "router")
 	require.ErrorContains(t, err, "delete provider credential")

@@ -23,6 +23,14 @@ type failingSQLDB struct {
 	execErr   error
 }
 
+type failingSQLRow struct {
+	err error
+}
+
+func (row failingSQLRow) Scan(...any) error {
+	return row.err
+}
+
 func (db failingSQLDB) Schema(ctx context.Context, statements ...string) error {
 	if db.schemaErr != nil {
 		return db.schemaErr
@@ -35,6 +43,13 @@ func (db failingSQLDB) Query(ctx context.Context, query string, args ...any) (sq
 		return nil, db.queryErr
 	}
 	return db.DB.Query(ctx, query, args...)
+}
+
+func (db failingSQLDB) QueryRow(ctx context.Context, query string, args ...any) sqlx.Row {
+	if db.queryErr != nil {
+		return failingSQLRow{err: db.queryErr}
+	}
+	return db.DB.QueryRow(ctx, query, args...)
 }
 
 func (db failingSQLDB) Exec(ctx context.Context, query string, args ...any) (int64, error) {
@@ -78,7 +93,7 @@ func TestSQLCredentialStoreReopenKeepsRows(t *testing.T) {
 		ctx := context.Background()
 		sticky := false
 		maxPrice := 0.0
-		err := store.Upsert(ctx, ManagedProviderCredential{
+		_, err := store.Upsert(ctx, ManagedProviderCredential{
 			Name:              "my-openai",
 			Type:              "openai",
 			APIKeys:           []string{"sk-one"},
@@ -114,7 +129,7 @@ func TestCredentialStore_ModelFilterRoundTrip(t *testing.T) {
 			Exclude:         []string{"*-preview:free"},
 			MaxPricePerMtok: &maxPrice,
 		}
-		require.NoError(t, store.Upsert(context.Background(), ManagedProviderCredential{
+		requireUpsert(t)(store.Upsert(context.Background(), ManagedProviderCredential{
 			Name: "router", Type: "openai", ModelFilter: want, Enabled: true,
 		}))
 		got, err := store.Get(context.Background(), "router")
@@ -135,13 +150,13 @@ func TestCredentialStore_ModelFilterPreservedWhenOmitted(t *testing.T) {
 			Exclude:         []string{"*-preview:free"},
 			MaxPricePerMtok: &maxPrice,
 		}
-		require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+		requireUpsert(t)(store.Upsert(ctx, ManagedProviderCredential{
 			Name: "router", Type: "openai", ModelFilter: saved, ModelFilterSet: new(true), Enabled: true,
 		}))
 
 		// Omission is not an empty replacement: it must keep the stored policy
 		// even when the caller read that policy into an empty snapshot first.
-		require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+		requireUpsert(t)(store.Upsert(ctx, ManagedProviderCredential{
 			Name: "router", Type: "openai", ModelFilterSet: new(false), Enabled: true,
 		}))
 		got, err := store.Get(ctx, "router")
@@ -151,7 +166,7 @@ func TestCredentialStore_ModelFilterPreservedWhenOmitted(t *testing.T) {
 		require.NotNil(t, got.ModelFilter.MaxPricePerMtok)
 		assert.Equal(t, maxPrice, *got.ModelFilter.MaxPricePerMtok)
 
-		require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+		requireUpsert(t)(store.Upsert(ctx, ManagedProviderCredential{
 			Name: "router", Type: "openai", ModelFilterSet: new(true), Enabled: true,
 		}))
 		got, err = store.Get(ctx, "router")
@@ -163,7 +178,7 @@ func TestCredentialStore_ModelFilterPreservedWhenOmitted(t *testing.T) {
 func TestSQLCredentialStoreUpsertRejectsInvalidModelFilterPrice(t *testing.T) {
 	runSQLCredentialStoreTest(t, func(t *testing.T, store *SQLCredentialStore, _ sqlx.DB) {
 		maxPrice := math.NaN()
-		err := store.Upsert(context.Background(), ManagedProviderCredential{
+		_, err := store.Upsert(context.Background(), ManagedProviderCredential{
 			Name:        "router",
 			Type:        "openai",
 			ModelFilter: config.ModelFilter{MaxPricePerMtok: &maxPrice},
@@ -176,7 +191,7 @@ func TestSQLCredentialStoreUpsertRejectsInvalidModelFilterPrice(t *testing.T) {
 func TestSQLCredentialStoreGetRejectsInvalidModelFilterJSON(t *testing.T) {
 	runSQLCredentialStoreTest(t, func(t *testing.T, store *SQLCredentialStore, db sqlx.DB) {
 		ctx := context.Background()
-		require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+		requireUpsert(t)(store.Upsert(ctx, ManagedProviderCredential{
 			Name: "router",
 			Type: "openai",
 		}))
@@ -215,10 +230,10 @@ func TestSQLCredentialStoreOperationErrors(t *testing.T) {
 	queryFailing := &SQLCredentialStore{db: failingSQLDB{DB: db, queryErr: errors.New("query unavailable")}}
 	_, err = queryFailing.List(ctx)
 	require.ErrorContains(t, err, "list provider credentials")
+	_, err = queryFailing.Upsert(ctx, ManagedProviderCredential{Name: "router", Type: "openai"})
+	require.ErrorContains(t, err, "upsert provider credential")
 
 	execFailing := &SQLCredentialStore{db: failingSQLDB{DB: db, execErr: errors.New("exec unavailable")}}
-	err = execFailing.Upsert(ctx, ManagedProviderCredential{Name: "router", Type: "openai"})
-	require.ErrorContains(t, err, "upsert provider credential")
 	err = execFailing.Delete(ctx, "router")
 	require.ErrorContains(t, err, "delete provider credential")
 	_, err = execFailing.swapSecrets(ctx, ManagedProviderCredential{Name: "router"}, ManagedProviderCredential{Name: "router"})
@@ -230,7 +245,7 @@ func TestSQLCredentialStoreGetRejectsInvalidJSONColumns(t *testing.T) {
 		ctx := context.Background()
 		for _, column := range []string{"api_keys", "api_key_proxy_urls", "models"} {
 			name := "router-" + column
-			require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{Name: name, Type: "openai"}))
+			requireUpsert(t)(store.Upsert(ctx, ManagedProviderCredential{Name: name, Type: "openai"}))
 			_, err := db.Exec(ctx, `UPDATE provider_credentials SET `+column+` = ? WHERE name = ?`, "{invalid", name)
 			require.NoError(t, err)
 

@@ -102,7 +102,7 @@ func (s *SQLCredentialStore) Get(ctx context.Context, name string) (*ManagedProv
 	return &cred, nil
 }
 
-func (s *SQLCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCredential) error {
+func (s *SQLCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCredential) (*ManagedProviderCredential, error) {
 	stampCredentialUpsert(&cred)
 	setModelFilter := cred.ModelFilterSet == nil || *cred.ModelFilterSet
 	keysJSON := sqlutil.JSONStrings(cred.APIKeys)
@@ -110,9 +110,9 @@ func (s *SQLCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCre
 	modelsJSON := sqlutil.JSONStrings(cred.Models)
 	modelFilterJSON, err := json.Marshal(cred.ModelFilter.Normalize())
 	if err != nil {
-		return fmt.Errorf("encode provider model filter: %w", err)
+		return nil, fmt.Errorf("encode provider model filter: %w", err)
 	}
-	_, err = s.db.Exec(ctx, `
+	row := s.db.QueryRow(ctx, `
 		INSERT INTO provider_credentials (
 			name, type, api_keys, base_url, api_version, backend, auth_type, api_mode,
 			vertex_project, vertex_location, service_account_file, service_account_json,
@@ -142,6 +142,7 @@ func (s *SQLCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCre
 			billable = excluded.billable,
 			enabled = excluded.enabled,
 			updated_at = excluded.updated_at
+			RETURNING `+selectCredentialColumns+`
 	`,
 		normalizeCredentialName(cred.Name),
 		cred.Type,
@@ -170,9 +171,13 @@ func (s *SQLCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCre
 		setModelFilter,
 	)
 	if err != nil {
-		return fmt.Errorf("upsert provider credential: %w", err)
+		return nil, fmt.Errorf("upsert provider credential: %w", err)
 	}
-	return nil
+	effective, err := scanSQLCredential(row)
+	if err != nil {
+		return nil, fmt.Errorf("upsert provider credential: %w", err)
+	}
+	return &effective, nil
 }
 
 func (s *SQLCredentialStore) Delete(ctx context.Context, name string) error {

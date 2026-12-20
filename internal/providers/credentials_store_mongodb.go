@@ -105,7 +105,7 @@ func (s *MongoDBCredentialStore) Get(ctx context.Context, name string) (*Managed
 	return &cred, nil
 }
 
-func (s *MongoDBCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCredential) error {
+func (s *MongoDBCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCredential) (*ManagedProviderCredential, error) {
 	stampCredentialUpsert(&cred)
 	setModelFilter := cred.ModelFilterSet == nil || *cred.ModelFilterSet
 	fields := bson.M{
@@ -140,11 +140,16 @@ func (s *MongoDBCredentialStore) Upsert(ctx context.Context, cred ManagedProvide
 			"created_at": cred.CreatedAt,
 		},
 	}
-	_, err := s.collection.UpdateOne(ctx, mongoCredentialIDFilter{ID: normalizeCredentialName(cred.Name)}, update, options.UpdateOne().SetUpsert(true))
-	if err != nil {
-		return fmt.Errorf("upsert provider credential: %w", err)
+	result := s.collection.FindOneAndUpdate(ctx, mongoCredentialIDFilter{ID: normalizeCredentialName(cred.Name)}, update, options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After))
+	if err := result.Err(); err != nil {
+		return nil, fmt.Errorf("upsert provider credential: %w", err)
 	}
-	return nil
+	var doc mongoCredentialDocument
+	if err := result.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("read upserted provider credential: %w", err)
+	}
+	effective := credentialFromMongo(doc)
+	return &effective, nil
 }
 
 func (s *MongoDBCredentialStore) Delete(ctx context.Context, name string) error {

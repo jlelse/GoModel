@@ -119,7 +119,10 @@ func (m ManagedProviderCredential) toRawProviderConfig() config.RawProviderConfi
 type CredentialStore interface {
 	List(ctx context.Context) ([]ManagedProviderCredential, error)
 	Get(ctx context.Context, name string) (*ManagedProviderCredential, error)
-	Upsert(ctx context.Context, cred ManagedProviderCredential) error
+	// Upsert returns the authoritative row after the write. Callers that
+	// resolve one field from the previous row need it to install the value
+	// the store actually kept, even when another replica wrote in between.
+	Upsert(ctx context.Context, cred ManagedProviderCredential) (*ManagedProviderCredential, error)
 	Delete(ctx context.Context, name string) error
 	Close() error
 }
@@ -617,13 +620,22 @@ func (s *CredentialsService) apply(ctx context.Context, cred ManagedProviderCred
 	}
 	// ErrSealUnconfirmed means the row was written: apply it like any other
 	// save, then report the error.
-	saveErr := s.store.Upsert(ctx, cred)
+	effective, saveErr := s.store.Upsert(ctx, cred)
 	if saveErr != nil && !errors.Is(saveErr, encryption.ErrSealUnconfirmed) {
 		// The stored row is unchanged, so whatever it holds stays.
 		s.releaseSecrets(ctx, cred.Name, written, kept)
 		return saveErr
 	}
-
+	if effective != nil && !reflect.DeepEqual(effective.ModelFilter.Normalize(), cred.ModelFilter.Normalize()) {
+		// Persistence preserved a newer filter written between this save's
+		// consistency check and its write. Install that effective row.
+		built, err = s.buildCredential(ctx, *effective)
+		if err != nil {
+			s.releaseSecrets(ctx, cred.Name, written, kept)
+			return err
+		}
+		cred = *effective
+	}
 	if cred.Enabled {
 		s.install(cred.Name, built)
 	} else {

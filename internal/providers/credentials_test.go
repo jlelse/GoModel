@@ -29,6 +29,12 @@ func newFakeCredentialStore() *fakeCredentialStore {
 	return &fakeCredentialStore{rows: make(map[string]ManagedProviderCredential)}
 }
 
+func requireUpsert(t *testing.T) func(*ManagedProviderCredential, error) {
+	return func(_ *ManagedProviderCredential, err error) {
+		require.NoError(t, err)
+	}
+}
+
 func (s *fakeCredentialStore) List(context.Context) ([]ManagedProviderCredential, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -55,14 +61,42 @@ func (s *fakeCredentialStore) Get(_ context.Context, name string) (*ManagedProvi
 	return &row, nil
 }
 
-func (s *fakeCredentialStore) Upsert(_ context.Context, cred ManagedProviderCredential) error {
+func (s *fakeCredentialStore) Upsert(_ context.Context, cred ManagedProviderCredential) (*ManagedProviderCredential, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.upsertErr != nil {
-		return s.upsertErr
+		return nil, s.upsertErr
 	}
+	if cred.ModelFilterSet != nil && !*cred.ModelFilterSet {
+		if existing, ok := s.rows[cred.Name]; ok {
+			cred.ModelFilter = existing.ModelFilter.Normalize()
+		}
+	}
+	cred.ModelFilterSet = nil
 	s.rows[cred.Name] = cred
-	return nil
+	stored := s.rows[cred.Name]
+	return &stored, nil
+}
+
+// filterChangesDuringUpsert simulates another replica committing a stricter
+// filter between this save's last read and its store write.
+type filterChangesDuringUpsert struct {
+	CredentialStore
+	filter config.ModelFilter
+}
+
+func (s filterChangesDuringUpsert) Upsert(ctx context.Context, cred ManagedProviderCredential) (*ManagedProviderCredential, error) {
+	if cred.ModelFilterSet != nil && !*cred.ModelFilterSet {
+		existing, err := s.Get(ctx, cred.Name)
+		if err != nil {
+			return nil, err
+		}
+		existing.ModelFilter = s.filter
+		if _, err := s.CredentialStore.Upsert(ctx, *existing); err != nil {
+			return nil, err
+		}
+	}
+	return s.CredentialStore.Upsert(ctx, cred)
 }
 
 func (s *fakeCredentialStore) Delete(_ context.Context, name string) error {
@@ -314,6 +348,29 @@ func TestCredentialsService_UpsertRegistersAndRoutesImmediately(t *testing.T) {
 	assert.Equal(t, []string{"test-*"}, stored.ModelFilter.Include)
 }
 
+func TestCredentialsService_InstallsFilterPreservedByConcurrentWrite(t *testing.T) {
+	ctx := t.Context()
+	registry := NewModelRegistry()
+	store := filterChangesDuringUpsert{
+		CredentialStore: newFakeCredentialStore(),
+		filter:          config.ModelFilter{Include: []string{"not-test-model"}},
+	}
+	requireUpsert(t)(store.CredentialStore.Upsert(ctx, ManagedProviderCredential{
+		Name: "raced", Type: "test", APIKeys: []string{"sk-test"}, Enabled: true,
+	}))
+
+	svc, err := NewCredentialsService(ctx, newCredentialsTestFactory(t), registry, store, nil, config.ResilienceConfig{}, nil)
+	require.NoError(t, err)
+	require.NoError(t, svc.Upsert(ctx, ManagedProviderCredential{
+		Name: "raced", Type: "test", APIKeys: []string{"sk-test"}, ModelFilterSet: new(false), Enabled: true,
+	}))
+
+	stored, err := store.Get(ctx, "raced")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"not-test-model"}, stored.ModelFilter.Include)
+	assert.False(t, registry.Supports("raced/test-model"))
+}
+
 func TestCredentialsService_DeletedRowWithOmittedModelFilterClearsCopy(t *testing.T) {
 	ctx := t.Context()
 	registry := NewModelRegistry()
@@ -325,7 +382,7 @@ func TestCredentialsService_DeletedRowWithOmittedModelFilterClearsCopy(t *testin
 	// omitted field must now save as empty instead of resurrecting the stale
 	// filter in routing.
 	saved := config.ModelFilter{Include: []string{"not-test-model"}}
-	require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+	requireUpsert(t)(store.Upsert(ctx, ManagedProviderCredential{
 		Name: "deleted", Type: "test", APIKeys: []string{"sk-test"}, ModelFilter: saved, Enabled: true,
 	}))
 	require.NoError(t, store.Delete(ctx, "deleted"))
@@ -361,7 +418,7 @@ func TestCredentialsService_OmittedModelFilterKeepsStoredFilter(t *testing.T) {
 	factory := newCredentialsTestFactory(t)
 	registry := NewModelRegistry()
 	store := newFakeCredentialStore()
-	require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+	requireUpsert(t)(store.Upsert(ctx, ManagedProviderCredential{
 		Name:        "filtered",
 		Type:        "test",
 		APIKeys:     []string{"sk-test"},
@@ -610,14 +667,13 @@ func TestCredentialsService_ReloadSkipsShadowedStoreRowsAndAppliesTheRest(t *tes
 	factory := newCredentialsTestFactory(t)
 	registry := NewModelRegistry()
 	store := newFakeCredentialStore()
-	err := // A store row with the same name as a declared (config/env) provider must
-		// be shadowed: it should never register, mirroring the mcpgateway store
-		// precedence rule.
-		store.Upsert(ctx, ManagedProviderCredential{Name: "openai", Type: "test", APIKeys: []string{"sk-shadowed"}, Enabled: true})
+	// A store row with the same name as a declared (config/env) provider must
+	// be shadowed: it should never register, mirroring the mcpgateway store
+	// precedence rule.
+	_, _ = store.Upsert(ctx, ManagedProviderCredential{Name: "openai", Type: "test", APIKeys: []string{"sk-shadowed"}, Enabled: true})
+	_, err := store.Upsert(ctx, ManagedProviderCredential{Name: "extra", Type: "test", APIKeys: []string{"sk-extra"}, Enabled: true})
 	require.NoError(t, err)
-	err = store.Upsert(ctx, ManagedProviderCredential{Name: "extra", Type: "test", APIKeys: []string{"sk-extra"}, Enabled: true})
-	require.NoError(t, err)
-	err = store.Upsert(ctx, ManagedProviderCredential{Name: "disabled", Type: "test", APIKeys: []string{"sk-disabled"}, Enabled: false})
+	_, err = store.Upsert(ctx, ManagedProviderCredential{Name: "disabled", Type: "test", APIKeys: []string{"sk-disabled"}, Enabled: false})
 	require.NoError(t, err)
 
 	svc, err := NewCredentialsService(ctx, factory, registry, store, []string{"openai"}, config.ResilienceConfig{}, nil)
@@ -704,11 +760,12 @@ func TestCredentialsService_ConfiguredProvidersCarryGlobalResilience(t *testing.
 
 type unconfirmedCredentialStore struct{ *fakeCredentialStore }
 
-func (s unconfirmedCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCredential) error {
-	if err := s.fakeCredentialStore.Upsert(ctx, cred); err != nil {
-		return err
+func (s unconfirmedCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCredential) (*ManagedProviderCredential, error) {
+	written, err := s.fakeCredentialStore.Upsert(ctx, cred)
+	if err != nil {
+		return written, err
 	}
-	return encryption.ErrSealUnconfirmed
+	return written, encryption.ErrSealUnconfirmed
 }
 
 func TestCredentialsService_UpsertAppliesASaveWhoseDataKeyIsUnconfirmed(t *testing.T) {
