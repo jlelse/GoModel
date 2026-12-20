@@ -370,12 +370,10 @@ func (h *Handler) buildProviderCredentialUpsert(ctx context.Context, name string
 	if req.ModelFilter != nil {
 		modelFilter = req.ModelFilter.Normalize()
 	}
-	// Stores preserve the stored filter for omitted requests. An explicit
-	// empty object still clears it.
-	modelFilterSet := new(true)
-	if current != nil && req.ModelFilter == nil {
-		modelFilterSet = new(false)
-	}
+	// Stores preserve the stored filter for omitted requests, including a
+	// row created concurrently after the lookup. An explicit empty object
+	// still clears it.
+	modelFilterSet := new(req.ModelFilter != nil)
 
 	cred := providers.ManagedProviderCredential{
 		Name:                     name,

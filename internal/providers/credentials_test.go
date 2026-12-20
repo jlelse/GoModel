@@ -314,6 +314,31 @@ func TestCredentialsService_UpsertRegistersAndRoutesImmediately(t *testing.T) {
 	assert.Equal(t, []string{"test-*"}, stored.ModelFilter.Include)
 }
 
+func TestCredentialsService_OmittedModelFilterKeepsStoredFilter(t *testing.T) {
+	ctx := t.Context()
+	factory := newCredentialsTestFactory(t)
+	registry := NewModelRegistry()
+	store := newFakeCredentialStore()
+	require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+		Name:        "filtered",
+		Type:        "test",
+		APIKeys:     []string{"sk-test"},
+		ModelFilter: config.ModelFilter{Include: []string{"not-test-model"}},
+		Enabled:     true,
+	}))
+
+	svc, err := NewCredentialsService(ctx, factory, registry, store, nil, config.ResilienceConfig{}, nil)
+	require.NoError(t, err)
+	require.NoError(t, svc.Upsert(ctx, ManagedProviderCredential{
+		Name: "filtered", Type: "test", APIKeys: []string{"sk-test"}, ModelFilterSet: new(false), Enabled: true,
+	}))
+
+	stored, err := store.Get(ctx, "filtered")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"not-test-model"}, stored.ModelFilter.Include)
+	assert.False(t, registry.Supports("filtered/test-model"))
+}
+
 func TestCredentialsService_UpsertAppliesModelFilter(t *testing.T) {
 	ctx := t.Context()
 	factory := newCredentialsTestFactory(t)
