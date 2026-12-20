@@ -314,6 +314,22 @@ func TestCredentialsService_UpsertRegistersAndRoutesImmediately(t *testing.T) {
 	assert.Equal(t, []string{"test-*"}, stored.ModelFilter.Include)
 }
 
+func TestCredentialsService_CreateWithOmittedModelFilter(t *testing.T) {
+	ctx := t.Context()
+	registry := NewModelRegistry()
+	svc, err := NewCredentialsService(t.Context(), newCredentialsTestFactory(t), registry, newFakeCredentialStore(), nil, config.ResilienceConfig{}, nil)
+	require.NoError(t, err)
+	require.NoError(t, svc.Upsert(ctx, ManagedProviderCredential{
+		Name: "plain", Type: "test", APIKeys: []string{"sk-test"}, ModelFilterSet: new(false), Enabled: true,
+	}))
+
+	stored, err := svc.Get(ctx, "plain")
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	assert.True(t, stored.ModelFilter.Empty())
+	assert.True(t, registry.Supports("plain/test-model"))
+}
+
 func TestCredentialsService_OmittedModelFilterKeepsStoredFilter(t *testing.T) {
 	ctx := t.Context()
 	factory := newCredentialsTestFactory(t)
