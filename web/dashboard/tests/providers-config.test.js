@@ -336,6 +336,10 @@ test("model_filter editor round-trips pattern lists and price cap", () => {
     exclude: "*-preview:free",
     max_price_per_mtok: "0",
   });
+  assert.deepEqual(form.model_filter_original, {
+    include: ["*:free", "qwen/*"],
+    exclude: ["*-preview:free"],
+  });
   const body = buildProviderCredentialPayload({
     ...defaultProviderCredentialForm(),
     name: "router",
@@ -346,6 +350,44 @@ test("model_filter editor round-trips pattern lists and price cap", () => {
   assert.deepEqual(body.model_filter, {
     include: ["*:free", "qwen/*,comma"],
     exclude: ["*-preview:free"],
+    max_price_per_mtok: 0,
+  });
+});
+
+test("model_filter preserves embedded newlines when saving unrelated fields", () => {
+  const schema = {
+    ...OPENAI_SCHEMA,
+    fields: [...OPENAI_SCHEMA.fields, { name: "model_filter", required: false, advanced: true }],
+  };
+  const form = providerCredentialRowToForm({
+    name: "router",
+    type: "openai",
+    api_keys: ["sk-live"],
+    model_filter: {
+      include: ["*\n*"],
+      exclude: ["a\nb"],
+      max_price_per_mtok: 0,
+    },
+  });
+
+  form.base_url = "https://example.com";
+  assert.deepEqual(buildProviderCredentialPayload(form, schema).model_filter, {
+    include: ["*\n*"],
+    exclude: ["a\nb"],
+    max_price_per_mtok: 0,
+  });
+
+  form.model_filter.exclude = "a\nb\nc";
+  assert.deepEqual(buildProviderCredentialPayload(form, schema).model_filter, {
+    include: ["*\n*"],
+    exclude: ["a", "b", "c"],
+    max_price_per_mtok: 0,
+  });
+
+  form.model_filter.include = "";
+  assert.deepEqual(buildProviderCredentialPayload(form, schema).model_filter, {
+    include: [],
+    exclude: ["a", "b", "c"],
     max_price_per_mtok: 0,
   });
 });

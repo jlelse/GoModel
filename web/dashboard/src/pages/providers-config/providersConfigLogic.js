@@ -216,6 +216,9 @@ export function defaultProviderCredentialForm() {
     models: [],
     models_mode: "",
     model_filter: { include: "", exclude: "", max_price_per_mtok: "" },
+    // The arrays the row arrived with. They preserve patterns that contain
+    // embedded newlines when the operator saves an unrelated field.
+    model_filter_original: { include: [], exclude: [] },
     billable: true,
     enabled: true,
   };
@@ -493,6 +496,12 @@ export function providerCredentialRowToForm(row) {
   // proxy_url is one proxy, or a list with one per API key.
   const proxy = row && row.proxy_url;
   const perKey = Array.isArray(proxy);
+  const modelFilterInclude = Array.isArray(row && row.model_filter && row.model_filter.include)
+    ? row.model_filter.include.slice()
+    : [];
+  const modelFilterExclude = Array.isArray(row && row.model_filter && row.model_filter.exclude)
+    ? row.model_filter.exclude.slice()
+    : [];
   return {
     name: String((row && row.name) || "").trim(),
     type: String((row && row.type) || "").trim(),
@@ -516,16 +525,16 @@ export function providerCredentialRowToForm(row) {
     models: modelsToRows(row && row.models),
     models_mode: String((row && row.models_mode) || ""),
     model_filter: {
-      include: Array.isArray(row && row.model_filter && row.model_filter.include)
-        ? row.model_filter.include.join("\n")
-        : "",
-      exclude: Array.isArray(row && row.model_filter && row.model_filter.exclude)
-        ? row.model_filter.exclude.join("\n")
-        : "",
+      include: modelFilterInclude.join("\n"),
+      exclude: modelFilterExclude.join("\n"),
       max_price_per_mtok:
         row && row.model_filter && row.model_filter.max_price_per_mtok != null
           ? String(row.model_filter.max_price_per_mtok)
           : "",
+    },
+    model_filter_original: {
+      include: modelFilterInclude,
+      exclude: modelFilterExclude,
     },
     billable: !row || row.billable !== false,
     enabled: !row || row.enabled !== false,
@@ -703,8 +712,11 @@ function providerCredentialPayloadValue(form, name) {
       return modelRowsToList(form && form.models);
     case FIELD_MODEL_FILTER: {
       const filter = (form && form.model_filter) || {};
-      const patterns = (value) => String(value || "").split("\n").map((part) => part.trim()).filter(Boolean);
-      const modelFilter = { include: patterns(filter.include), exclude: patterns(filter.exclude) };
+      const original = (form && form.model_filter_original) || {};
+      const modelFilter = {
+        include: modelFilterPatterns(filter.include, original.include),
+        exclude: modelFilterPatterns(filter.exclude, original.exclude),
+      };
       const cap = String(filter.max_price_per_mtok ?? "").trim();
       if (cap !== "") modelFilter.max_price_per_mtok = Number(cap);
       return modelFilter;
@@ -720,6 +732,20 @@ function providerCredentialPayloadValue(form, name) {
     default:
       return String((form && form[name]) || "").trim();
   }
+}
+
+// modelFilterPatterns keeps the stored array when the textarea still shows the
+// value it was initialized with. Otherwise a pattern containing an embedded
+// newline would be split into several patterns on an unrelated save.
+function modelFilterPatterns(value, original) {
+  const text = String(value ?? "");
+  if (Array.isArray(original) && text === original.join("\n")) {
+    return original.slice();
+  }
+  return text
+    .split("\n")
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 // providerRowsHaveActions reports whether any listed provider can be edited
