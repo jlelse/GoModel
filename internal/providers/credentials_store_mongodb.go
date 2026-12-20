@@ -13,30 +13,30 @@ import (
 )
 
 type mongoCredentialDocument struct {
-	ID                       string    `bson:"_id"`
-	Type                     string    `bson:"type"`
-	APIKeys                  []string  `bson:"api_keys,omitempty"`
-	BaseURL                  string    `bson:"base_url,omitempty"`
-	APIVersion               string    `bson:"api_version,omitempty"`
-	Backend                  string    `bson:"backend,omitempty"`
-	AuthType                 string    `bson:"auth_type,omitempty"`
-	APIMode                  string    `bson:"api_mode,omitempty"`
-	VertexProject            string    `bson:"vertex_project,omitempty"`
-	VertexLocation           string    `bson:"vertex_location,omitempty"`
-	ServiceAccountFile       string    `bson:"service_account_file,omitempty"`
-	ServiceAccountJSON       string    `bson:"service_account_json,omitempty"`
-	ServiceAccountJSONBase64 string    `bson:"service_account_json_base64,omitempty"`
-	GCPScope                 string    `bson:"gcp_scope,omitempty"`
-	ProxyURL                 string    `bson:"proxy_url,omitempty"`
-	APIKeyProxyURLs          []string  `bson:"api_key_proxy_urls,omitempty"`
-	Models                   []string  `bson:"models,omitempty"`
-	ModelsMode               string    `bson:"models_mode,omitempty"`
+	ID                       string             `bson:"_id"`
+	Type                     string             `bson:"type"`
+	APIKeys                  []string           `bson:"api_keys,omitempty"`
+	BaseURL                  string             `bson:"base_url,omitempty"`
+	APIVersion               string             `bson:"api_version,omitempty"`
+	Backend                  string             `bson:"backend,omitempty"`
+	AuthType                 string             `bson:"auth_type,omitempty"`
+	APIMode                  string             `bson:"api_mode,omitempty"`
+	VertexProject            string             `bson:"vertex_project,omitempty"`
+	VertexLocation           string             `bson:"vertex_location,omitempty"`
+	ServiceAccountFile       string             `bson:"service_account_file,omitempty"`
+	ServiceAccountJSON       string             `bson:"service_account_json,omitempty"`
+	ServiceAccountJSONBase64 string             `bson:"service_account_json_base64,omitempty"`
+	GCPScope                 string             `bson:"gcp_scope,omitempty"`
+	ProxyURL                 string             `bson:"proxy_url,omitempty"`
+	APIKeyProxyURLs          []string           `bson:"api_key_proxy_urls,omitempty"`
+	Models                   []string           `bson:"models,omitempty"`
+	ModelsMode               string             `bson:"models_mode,omitempty"`
 	ModelFilter              config.ModelFilter `bson:"model_filter,omitempty"`
-	SessionStickyKeys        *bool     `bson:"session_sticky_keys,omitempty"`
-	Billable                 *bool     `bson:"billable,omitempty"`
-	Enabled                  bool      `bson:"enabled"`
-	CreatedAt                time.Time `bson:"created_at"`
-	UpdatedAt                time.Time `bson:"updated_at"`
+	SessionStickyKeys        *bool              `bson:"session_sticky_keys,omitempty"`
+	Billable                 *bool              `bson:"billable,omitempty"`
+	Enabled                  bool               `bson:"enabled"`
+	CreatedAt                time.Time          `bson:"created_at"`
+	UpdatedAt                time.Time          `bson:"updated_at"`
 }
 
 type mongoCredentialIDFilter struct {

@@ -78,7 +78,14 @@ func TestSQLCredentialStoreReopenKeepsRows(t *testing.T) {
 		ctx := context.Background()
 		sticky := false
 		maxPrice := 0.0
-		err := store.Upsert(ctx, ManagedProviderCredential{})
+		err := store.Upsert(ctx, ManagedProviderCredential{
+			Name:              "my-openai",
+			Type:              "openai",
+			APIKeys:           []string{"sk-one"},
+			SessionStickyKeys: &sticky,
+			ModelFilter:       config.ModelFilter{Include: []string{"*:free"}, Exclude: []string{"*-preview"}, MaxPricePerMtok: &maxPrice},
+			Enabled:           true,
+		})
 		require.NoError(t, err)
 
 		// Reopening against the same database is what every restart does. It
