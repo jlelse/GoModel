@@ -314,6 +314,32 @@ func TestCredentialsService_UpsertRegistersAndRoutesImmediately(t *testing.T) {
 	assert.Equal(t, []string{"test-*"}, stored.ModelFilter.Include)
 }
 
+func TestCredentialsService_DeletedRowWithOmittedModelFilterClearsCopy(t *testing.T) {
+	ctx := t.Context()
+	registry := NewModelRegistry()
+	store := newFakeCredentialStore()
+	svc, err := NewCredentialsService(ctx, newCredentialsTestFactory(t), registry, store, nil, config.ResilienceConfig{}, nil)
+	require.NoError(t, err)
+
+	// The handler resolved this row before another replica deleted it. The
+	// omitted field must now save as empty instead of resurrecting the stale
+	// filter in routing.
+	saved := config.ModelFilter{Include: []string{"not-test-model"}}
+	require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+		Name: "deleted", Type: "test", APIKeys: []string{"sk-test"}, ModelFilter: saved, Enabled: true,
+	}))
+	require.NoError(t, store.Delete(ctx, "deleted"))
+
+	require.NoError(t, svc.Upsert(ctx, ManagedProviderCredential{
+		Name: "deleted", Type: "test", APIKeys: []string{"sk-test"}, ModelFilter: saved, ModelFilterSet: new(false), Enabled: true,
+	}))
+
+	stored, err := store.Get(ctx, "deleted")
+	require.NoError(t, err)
+	assert.True(t, stored.ModelFilter.Empty())
+	assert.True(t, registry.Supports("deleted/test-model"))
+}
+
 func TestCredentialsService_CreateWithOmittedModelFilter(t *testing.T) {
 	ctx := t.Context()
 	registry := NewModelRegistry()

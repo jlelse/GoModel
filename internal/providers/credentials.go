@@ -574,8 +574,12 @@ func (s *CredentialsService) apply(ctx context.Context, cred ManagedProviderCred
 	// Omission means "keep the effective stored filter", not "clear it".
 	// Resolve it before validation and registry installation so the row the
 	// runtime uses matches what the store will preserve.
-	if cred.ModelFilterSet != nil && !*cred.ModelFilterSet && previous != nil {
-		cred.ModelFilter = previous.ModelFilter.Normalize()
+	if cred.ModelFilterSet != nil && !*cred.ModelFilterSet {
+		if previous != nil {
+			cred.ModelFilter = previous.ModelFilter.Normalize()
+		} else {
+			cred.ModelFilter = config.ModelFilter{}
+		}
 	}
 	if err := config.CheckSecretDestinations(ctx, CredentialSecretEntity, cred.Name, credentialDestinations(previous, &cred), credentialSecretValues(&cred)); err != nil {
 		return err
