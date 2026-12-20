@@ -64,6 +64,11 @@ type ManagedProviderCredential struct {
 	APIKeyProxyURLs []string
 	Models          []string
 	ModelFilter     config.ModelFilter
+	// ModelFilterSet marks whether ModelFilter is an explicit replacement.
+	// When false, stores preserve the stored filter even if the caller's
+	// snapshot is empty; nil means explicit, as internal callers build
+	// complete rows.
+	ModelFilterSet *bool
 	// ModelsMode overrides the global configured provider models mode for
 	// this provider: "fallback", "allowlist", or "merge". Empty uses the
 	// global mode.
@@ -685,6 +690,7 @@ func comparableCredential(c ManagedProviderCredential) ManagedProviderCredential
 	if len(c.APIKeyProxyURLs) == 0 {
 		c.APIKeyProxyURLs = nil
 	}
+	c.ModelFilterSet = nil
 	return c
 }
 

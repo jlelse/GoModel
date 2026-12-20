@@ -73,8 +73,11 @@ func (s *MongoDBCredentialStore) List(ctx context.Context) ([]ManagedProviderCre
 	if err != nil {
 		return nil, fmt.Errorf("list provider credentials: %w", err)
 	}
-	defer cursor.Close(ctx)
+	return collectCredentialsFromCursor(ctx, cursor)
+}
 
+func collectCredentialsFromCursor(ctx context.Context, cursor *mongo.Cursor) ([]ManagedProviderCredential, error) {
+	defer cursor.Close(ctx)
 	result := make([]ManagedProviderCredential, 0)
 	for cursor.Next(ctx) {
 		var doc mongoCredentialDocument
@@ -104,31 +107,35 @@ func (s *MongoDBCredentialStore) Get(ctx context.Context, name string) (*Managed
 
 func (s *MongoDBCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCredential) error {
 	stampCredentialUpsert(&cred)
+	setModelFilter := cred.ModelFilterSet == nil || *cred.ModelFilterSet
+	fields := bson.M{
+		"type":                        cred.Type,
+		"api_keys":                    cred.APIKeys,
+		"base_url":                    cred.BaseURL,
+		"api_version":                 cred.APIVersion,
+		"backend":                     cred.Backend,
+		"auth_type":                   cred.AuthType,
+		"api_mode":                    cred.APIMode,
+		"vertex_project":              cred.VertexProject,
+		"vertex_location":             cred.VertexLocation,
+		"service_account_file":        cred.ServiceAccountFile,
+		"service_account_json":        cred.ServiceAccountJSON,
+		"service_account_json_base64": cred.ServiceAccountJSONBase64,
+		"gcp_scope":                   cred.GCPScope,
+		"proxy_url":                   cred.ProxyURL,
+		"api_key_proxy_urls":          cred.APIKeyProxyURLs,
+		"models":                      cred.Models,
+		"models_mode":                 cred.ModelsMode,
+		"session_sticky_keys":         sessionStickyKeysEnabled(cred.SessionStickyKeys),
+		"billable":                    enabledByDefault(cred.Billable),
+		"enabled":                     cred.Enabled,
+		"updated_at":                  cred.UpdatedAt,
+	}
+	if setModelFilter {
+		fields["model_filter"] = cred.ModelFilter.Normalize()
+	}
 	update := bson.M{
-		"$set": bson.M{
-			"type":                        cred.Type,
-			"api_keys":                    cred.APIKeys,
-			"base_url":                    cred.BaseURL,
-			"api_version":                 cred.APIVersion,
-			"backend":                     cred.Backend,
-			"auth_type":                   cred.AuthType,
-			"api_mode":                    cred.APIMode,
-			"vertex_project":              cred.VertexProject,
-			"vertex_location":             cred.VertexLocation,
-			"service_account_file":        cred.ServiceAccountFile,
-			"service_account_json":        cred.ServiceAccountJSON,
-			"service_account_json_base64": cred.ServiceAccountJSONBase64,
-			"gcp_scope":                   cred.GCPScope,
-			"proxy_url":                   cred.ProxyURL,
-			"api_key_proxy_urls":          cred.APIKeyProxyURLs,
-			"models":                      cred.Models,
-			"models_mode":                 cred.ModelsMode,
-			"model_filter":                cred.ModelFilter.Normalize(),
-			"session_sticky_keys":         sessionStickyKeysEnabled(cred.SessionStickyKeys),
-			"billable":                    enabledByDefault(cred.Billable),
-			"enabled":                     cred.Enabled,
-			"updated_at":                  cred.UpdatedAt,
-		},
+		"$set": fields,
 		"$setOnInsert": bson.M{
 			"created_at": cred.CreatedAt,
 		},

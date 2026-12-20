@@ -339,6 +339,7 @@ test("model_filter editor round-trips pattern lists and price cap", () => {
   assert.deepEqual(form.model_filter_original, {
     include: ["*:free", "qwen/*"],
     exclude: ["*-preview:free"],
+    max_price_per_mtok: "0",
   });
   const body = buildProviderCredentialPayload({
     ...defaultProviderCredentialForm(),
@@ -371,11 +372,9 @@ test("model_filter preserves embedded newlines when saving unrelated fields", ()
   });
 
   form.base_url = "https://example.com";
-  assert.deepEqual(buildProviderCredentialPayload(form, schema).model_filter, {
-    include: ["*\n*"],
-    exclude: ["a\nb"],
-    max_price_per_mtok: 0,
-  });
+  // An untouched filter is omitted so this save cannot overwrite a newer
+  // filter saved by another operator.
+  assert.equal("model_filter" in buildProviderCredentialPayload(form, schema), false);
 
   form.model_filter.exclude = "a\nb\nc";
   assert.deepEqual(buildProviderCredentialPayload(form, schema).model_filter, {

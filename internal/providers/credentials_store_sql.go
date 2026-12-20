@@ -104,6 +104,7 @@ func (s *SQLCredentialStore) Get(ctx context.Context, name string) (*ManagedProv
 
 func (s *SQLCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCredential) error {
 	stampCredentialUpsert(&cred)
+	setModelFilter := cred.ModelFilterSet == nil || *cred.ModelFilterSet
 	keysJSON := sqlutil.JSONStrings(cred.APIKeys)
 	keyProxiesJSON := sqlutil.JSONStrings(cred.APIKeyProxyURLs)
 	modelsJSON := sqlutil.JSONStrings(cred.Models)
@@ -136,7 +137,7 @@ func (s *SQLCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCre
 			api_key_proxy_urls = excluded.api_key_proxy_urls,
 			models = excluded.models,
 			models_mode = excluded.models_mode,
-			model_filter = excluded.model_filter,
+			model_filter = CASE WHEN ? THEN excluded.model_filter ELSE provider_credentials.model_filter END,
 			session_sticky_keys = excluded.session_sticky_keys,
 			billable = excluded.billable,
 			enabled = excluded.enabled,
@@ -166,6 +167,7 @@ func (s *SQLCredentialStore) Upsert(ctx context.Context, cred ManagedProviderCre
 		cred.Enabled,
 		cred.CreatedAt.Unix(),
 		cred.UpdatedAt.Unix(),
+		setModelFilter,
 	)
 	if err != nil {
 		return fmt.Errorf("upsert provider credential: %w", err)

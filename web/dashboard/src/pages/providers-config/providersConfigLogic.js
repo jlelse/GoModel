@@ -218,7 +218,11 @@ export function defaultProviderCredentialForm() {
     model_filter: { include: "", exclude: "", max_price_per_mtok: "" },
     // The arrays the row arrived with. They preserve patterns that contain
     // embedded newlines when the operator saves an unrelated field.
-    model_filter_original: { include: [], exclude: [] },
+    model_filter_original: {
+      include: [],
+      exclude: [],
+      max_price_per_mtok: "",
+    },
     billable: true,
     enabled: true,
   };
@@ -535,6 +539,10 @@ export function providerCredentialRowToForm(row) {
     model_filter_original: {
       include: modelFilterInclude,
       exclude: modelFilterExclude,
+      max_price_per_mtok:
+        row && row.model_filter && row.model_filter.max_price_per_mtok != null
+          ? String(row.model_filter.max_price_per_mtok)
+          : "",
     },
     billable: !row || row.billable !== false,
     enabled: !row || row.enabled !== false,
@@ -672,7 +680,11 @@ export function buildProviderCredentialPayload(form, schema) {
       continue;
     }
     rendered.add(field.name);
-    payload[field.name] = providerCredentialPayloadValue(form, field.name);
+    const value = providerCredentialPayloadValue(form, field.name);
+    if (field.name === FIELD_MODEL_FILTER && value === "") {
+      continue;
+    }
+    payload[field.name] = value;
   }
   for (const name of PROVIDER_CREDENTIAL_FIELD_NAMES) {
     if (rendered.has(name)) {
@@ -713,11 +725,20 @@ function providerCredentialPayloadValue(form, name) {
     case FIELD_MODEL_FILTER: {
       const filter = (form && form.model_filter) || {};
       const original = (form && form.model_filter_original) || {};
-      const modelFilter = {
-        include: modelFilterPatterns(filter.include, original.include),
-        exclude: modelFilterPatterns(filter.exclude, original.exclude),
-      };
+      const include = modelFilterPatterns(filter.include, original.include);
+      const exclude = modelFilterPatterns(filter.exclude, original.exclude);
       const cap = String(filter.max_price_per_mtok ?? "").trim();
+      const originalCap = String(original.max_price_per_mtok ?? "").trim();
+      // An unchanged filter is omitted so a stale dashboard snapshot cannot
+      // overwrite a filter changed by another operator.
+      if (
+        sameStringList(include, original.include) &&
+        sameStringList(exclude, original.exclude) &&
+        cap === originalCap
+      ) {
+        return "";
+      }
+      const modelFilter = { include, exclude };
       if (cap !== "") modelFilter.max_price_per_mtok = Number(cap);
       return modelFilter;
     }
@@ -732,6 +753,14 @@ function providerCredentialPayloadValue(form, name) {
     default:
       return String((form && form[name]) || "").trim();
   }
+}
+
+// sameStringList compares two pattern lists without treating stored arrays and
+// their form round-trip as different merely because one is a new array.
+function sameStringList(left, right) {
+  const a = Array.isArray(left) ? left : [];
+  const b = Array.isArray(right) ? right : [];
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 // modelFilterPatterns keeps the stored array when the textarea still shows the

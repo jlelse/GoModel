@@ -422,6 +422,8 @@ func TestUpsertProviderCredential_ModelFilter(t *testing.T) {
 	assert.Equal(t, []string{"*-preview:free"}, stored.ModelFilter.Exclude)
 	require.NotNil(t, stored.ModelFilter.MaxPricePerMtok)
 	assert.Zero(t, *stored.ModelFilter.MaxPricePerMtok)
+	require.NotNil(t, stored.ModelFilterSet)
+	assert.True(t, *stored.ModelFilterSet)
 	assert.Equal(t, stored.ModelFilter, echotest.Decode[providerCredentialViewResponse](t, rec).ModelFilter)
 }
 
@@ -448,11 +450,15 @@ func TestUpsertProviderCredential_ModelFilterOmittedKeepsStoredFilter(t *testing
 	assert.Equal(t, []string{"*-preview:free"}, stored.ModelFilter.Exclude)
 	require.NotNil(t, stored.ModelFilter.MaxPricePerMtok)
 	assert.Equal(t, 1.5, *stored.ModelFilter.MaxPricePerMtok)
+	require.NotNil(t, stored.ModelFilterSet)
+	assert.False(t, *stored.ModelFilterSet)
 
 	// An explicit empty filter is a deliberate clear and replaces it.
 	c, rec = echotest.Request(t, http.MethodPut, "/admin/provider-credentials", `{"name":"router","type":"openai","api_keys":["***"],"model_filter":{}}`)
 	require.NoError(t, h.UpsertProviderCredential(c))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotNil(t, fake.rows["router"].ModelFilterSet)
+	assert.True(t, *fake.rows["router"].ModelFilterSet)
 	assert.True(t, fake.rows["router"].ModelFilter.Empty())
 }
 

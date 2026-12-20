@@ -126,6 +126,40 @@ func TestCredentialStore_ModelFilterRoundTrip(t *testing.T) {
 	})
 }
 
+func TestCredentialStore_ModelFilterPreservedWhenOmitted(t *testing.T) {
+	runCredentialStoreSuite(t, func(t *testing.T, store CredentialStore) {
+		ctx := context.Background()
+		maxPrice := 1.5
+		saved := config.ModelFilter{
+			Include:         []string{"*:free"},
+			Exclude:         []string{"*-preview:free"},
+			MaxPricePerMtok: &maxPrice,
+		}
+		require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+			Name: "router", Type: "openai", ModelFilter: saved, ModelFilterSet: new(true), Enabled: true,
+		}))
+
+		// Omission is not an empty replacement: it must keep the stored policy
+		// even when the caller read that policy into an empty snapshot first.
+		require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+			Name: "router", Type: "openai", ModelFilterSet: new(false), Enabled: true,
+		}))
+		got, err := store.Get(ctx, "router")
+		require.NoError(t, err)
+		assert.Equal(t, saved.Include, got.ModelFilter.Include)
+		assert.Equal(t, saved.Exclude, got.ModelFilter.Exclude)
+		require.NotNil(t, got.ModelFilter.MaxPricePerMtok)
+		assert.Equal(t, maxPrice, *got.ModelFilter.MaxPricePerMtok)
+
+		require.NoError(t, store.Upsert(ctx, ManagedProviderCredential{
+			Name: "router", Type: "openai", ModelFilterSet: new(true), Enabled: true,
+		}))
+		got, err = store.Get(ctx, "router")
+		require.NoError(t, err)
+		assert.True(t, got.ModelFilter.Empty())
+	})
+}
+
 func TestSQLCredentialStoreUpsertRejectsInvalidModelFilterPrice(t *testing.T) {
 	runSQLCredentialStoreTest(t, func(t *testing.T, store *SQLCredentialStore, _ sqlx.DB) {
 		maxPrice := math.NaN()
